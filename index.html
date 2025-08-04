@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory Flip Card Game</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Fredoka', sans-serif;
+      text-align: center;
+      margin: 0;
+      padding: 20px;
+      background: linear-gradient(135deg, #f6d365, #fda085);
+      color: #222;
+    }
+    h1 { font-size: 2.6rem; color: #333; margin-bottom: 10px; }
+    .stats { font-size: 1.2rem; margin-bottom: 10px; }
+    .stars { color: gold; font-size: 1.4rem; margin-bottom: 10px; }
+    .buttons { margin-bottom: 20px; }
+    button {
+      padding: 10px 20px; margin: 5px; font-size: 1rem;
+      border: none; border-radius: 30px;
+      background-color: #2d98da; color: white;
+      cursor: pointer; transition: 0.3s ease;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+    }
+    button:hover {
+      background-color: #227093;
+      transform: scale(1.05);
+    }
+    .game-board {
+      display: grid; gap: 15px; justify-content: center;
+      margin-top: 20px;
+    }
+    .card {
+      width: 80px; height: 100px; perspective: 1000px;
+      cursor: pointer;
+    }
+    .card-inner {
+      width: 100%; height: 100%;
+      position: relative; transform-style: preserve-3d;
+      transition: transform 0.6s; border-radius: 16px;
+    }
+    .card.flipped .card-inner { transform: rotateY(180deg); }
+    .card-front, .card-back {
+      position: absolute; width: 100%; height: 100%;
+      font-size: 2rem; display: flex; justify-content: center; align-items: center;
+      backface-visibility: hidden; border-radius: 16px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+    }
+    .card-front {
+      background: rgba(255, 255, 255, 0.3);
+      backdrop-filter: blur(5px);
+    }
+    .card-back { background: #fff; transform: rotateY(180deg); }
+    .card.matched { pointer-events: none; opacity: 1; }
+
+    #popup-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0, 0, 0, 0.5);
+      display: flex; justify-content: center; align-items: center;
+      z-index: 10;
+    }
+    #popup-box {
+      background: #fff; padding: 25px 30px; border-radius: 15px;
+      text-align: center; box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+      max-width: 400px;
+    }
+    #popup-box h2 { margin-bottom: 10px; }
+    #popup-box p { font-size: 1.1rem; margin-bottom: 15px; }
+    #popup-box button {
+      padding: 8px 20px; font-size: 1rem; background-color: #e74c3c;
+      color: #fff; border: none; border-radius: 20px; cursor: pointer;
+    }
+    #popup-box button:hover { background-color: #c0392b; }
+  </style>
+</head>
+<body>
+
+<h1>🧠 Memory Flip Card Game</h1>
+<div id="level-display">Level: 1</div>
+<div class="stats">
+  Moves: <span id="moves">0</span> | Time: <span id="timer">0</span>s
+</div>
+<div class="stars" id="star-rating">⭐⭐⭐</div>
+<div class="buttons">
+  <button onclick="resetGame()">🔁 Reset Level</button>
+  <button onclick="newGame()">🔄 New Game</button>
+  <button id="next-level-btn" onclick="nextLevel()" style="display:none;">➡️ Next Level</button>
+</div>
+<div class="game-board" id="game-board"></div>
+
+<div id="popup-overlay" style="display:none;">
+  <div id="popup-box">
+    <h2 id="popup-title">Level Complete!</h2>
+    <p id="popup-message"></p>
+    <button onclick="hidePopup()">Close</button>
+  </div>
+</div>
+
+<!-- Sound Effects -->
+<audio id="flip-sound" src="https://www.soundjay.com/button/sounds/button-16.mp3"></audio>
+<audio id="match-sound" src="https://www.soundjay.com/button/sounds/button-3.mp3"></audio>
+<audio id="wrong-sound" src="https://www.soundjay.com/button/sounds/button-10.mp3"></audio>
+<audio id="win-sound" src="https://www.soundjay.com/misc/sounds/bell-ringing-05.mp3"></audio>
+<audio id="lose-sound" src="https://www.soundjay.com/button/sounds/button-2.mp3"></audio>
+
+<script>
+  const emojiPool = ['🐶','🐱','🦁','🐸','🐵','🐻','🐼','🐯','🦊','🐷','🐔','🐙','🦋','🐞','🦄','🐢','🐬','🐳','🦀','🦜'];
+  const board = document.getElementById('game-board');
+  const movesSpan = document.getElementById('moves');
+  const timerSpan = document.getElementById('timer');
+  const levelDisplay = document.getElementById('level-display');
+  const nextLevelBtn = document.getElementById('next-level-btn');
+  const starRating = document.getElementById('star-rating');
+
+  const flipSound = document.getElementById('flip-sound');
+  const matchSound = document.getElementById('match-sound');
+  const wrongSound = document.getElementById('wrong-sound');
+  const winSound = document.getElementById('win-sound');
+  const loseSound = document.getElementById('lose-sound');
+
+  let flippedCards = [], matchedCount = 0, moves = 0, timer = 0, timerInterval = null, gameStarted = false, currentEmojis = [];
+  let level = 1;
+  const maxLevel = 6;
+
+  const levelTimeLimits = { 1: 30, 2: 40, 3: 50, 4: 60, 5: 70, 6: 80 };
+  const levelMoveLimits = { 1: 10, 2: 14, 3: 18, 4: 22, 5: 26, 6: 30 };
+
+  function shuffle(array) {
+    for (let i = array.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [array[i], array[j]] = [array[j], array[i]];
+    }
+    return array;
+  }
+
+  function startTimer() {
+    const limit = levelTimeLimits[level] || 60;
+    timerInterval = setInterval(() => {
+      timer++;
+      timerSpan.textContent = timer;
+      if (timer > limit) {
+        stopTimer();
+        loseSound.play();
+        showPopup('⏰ Time Up!', `You ran out of time! Limit: ${limit}s`, false);
+      }
+    }, 1000);
+  }
+
+  function stopTimer() { clearInterval(timerInterval); }
+  function resetStats() {
+    flippedCards = []; matchedCount = 0; moves = 0; timer = 0; gameStarted = false;
+    movesSpan.textContent = '0'; timerSpan.textContent = '0'; starRating.innerHTML = '⭐⭐⭐';
+    nextLevelBtn.style.display = 'none'; stopTimer();
+  }
+
+  function createBoard(pairCount) {
+    board.innerHTML = '';
+    board.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(pairCount * 2))}, 80px)`;
+    const selectedEmojis = shuffle(emojiPool).slice(0, pairCount);
+    currentEmojis = selectedEmojis;
+    const gameEmojis = shuffle([...selectedEmojis, ...selectedEmojis]);
+    gameEmojis.forEach(emoji => {
+      const card = document.createElement('div');
+      card.classList.add('card');
+      card.setAttribute('data-emoji', emoji);
+      card.innerHTML = `<div class="card-inner"><div class="card-front">❓</div><div class="card-back">${emoji}</div></div>`;
+      card.addEventListener('click', () => flipCard(card));
+      board.appendChild(card);
+    });
+  }
+
+  function flipCard(card) {
+    if (flippedCards.length === 2 || card.classList.contains('flipped') || card.classList.contains('matched')) return;
+    if (!gameStarted) { gameStarted = true; startTimer(); }
+    card.classList.add('flipped'); flippedCards.push(card); flipSound.play();
+    if (flippedCards.length === 2) {
+      moves++; movesSpan.textContent = moves;
+      if (moves > levelMoveLimits[level]) {
+        stopTimer(); loseSound.play();
+        showPopup('❌ Too Many Moves!', `You exceeded the move limit: ${levelMoveLimits[level]}`, false);
+        return;
+      }
+      checkForMatch();
+    }
+  }
+
+  function checkForMatch() {
+    const [card1, card2] = flippedCards;
+    const emoji1 = card1.getAttribute('data-emoji');
+    const emoji2 = card2.getAttribute('data-emoji');
+    if (emoji1 === emoji2) {
+      matchSound.play();
+      card1.classList.add('matched'); card2.classList.add('matched'); matchedCount += 2;
+      flippedCards = [];
+      if (matchedCount === currentEmojis.length * 2) {
+        stopTimer(); winSound.play();
+        let stars = moves <= levelMoveLimits[level] ? '⭐⭐⭐' : moves <= levelMoveLimits[level] + 2 ? '⭐⭐' : '⭐';
+        starRating.innerHTML = stars;
+        setTimeout(() => {
+          showPopup(`🎉 Level ${level} Complete!`, `Moves: ${moves}<br>Time: ${timer}s<br>${stars}`, true);
+          if (level < maxLevel) nextLevelBtn.style.display = 'inline-block';
+        }, 300);
+      }
+    } else {
+      wrongSound.play();
+      setTimeout(() => {
+        card1.classList.remove('flipped'); card2.classList.remove('flipped'); flippedCards = [];
+      }, 1000);
+    }
+  }
+
+  function resetGame() {
+    resetStats();
+    levelDisplay.textContent = `Level: ${level}`;
+    createBoard(level + 1);
+  }
+
+  function newGame() { level = 1; resetGame(); }
+  function nextLevel() { if (level < maxLevel) { level++; hidePopup(); resetGame(); } }
+
+  function showPopup(title, message, isWin = true) {
+    document.getElementById('popup-title').textContent = title;
+    document.getElementById('popup-title').style.color = isWin ? '#27ae60' : '#e74c3c';
+    document.getElementById('popup-message').innerHTML = message;
+    document.getElementById('popup-overlay').style.display = 'flex';
+  }
+  function hidePopup() {
+    document.getElementById('popup-overlay').style.display = 'none';
+  }
+
+  newGame();
+</script>
+</body>
+</html>
+
+
+
+
